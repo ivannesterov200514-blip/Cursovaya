@@ -21,7 +21,6 @@
 #include <QTableWidget>
 #include <QUrl>
 #include <QVBoxLayout>
-#include <algorithm>
 #include <limits>
 #include <stdexcept>
 #include <utility>
@@ -46,15 +45,14 @@ struct ImportedFile {
     filesystem::path destination;
 };
 
-static string catalog_file_name(const QString& value, const QString& suffix, vector<ImportedFile>& imported) {
+static string catalog_file_name(const QString& value, bool image, vector<ImportedFile>& imported) {
     if (value.isEmpty())
         throw runtime_error("Укажите имя файла или нажмите «Выбрать…»");
 
+    const QString suffix = image ? image_suffix(value) : QString{};
     if (!QDir::isAbsolutePath(value)) {
         string name = value.toStdString();
         user_file(name, false);
-        if (!suffix.isEmpty() && QFileInfo(value).suffix().compare(suffix, Qt::CaseInsensitive) != 0)
-            throw runtime_error("Укажите имя BMP-изображения");
         return name;
     }
 
@@ -99,8 +97,9 @@ static bool edit_record_form(QWidget* parent, Record& record, bool adding) {
     auto* form = new QFormLayout;
     auto* id = new QLineEdit(adding ? QString() : QString::number(record.id), &dialog);
     auto* title = new QLineEdit(QString::fromStdString(record.title), &dialog);
-    auto* image = new PathField("recordImage", "Имя файла или путь к BMP", "BMP (*.bmp)", false, &dialog);
-    auto* payload = new PathField("recordPayload", "Имя файла или путь к данным", "Текст (*.txt);;Все файлы (*)", false, &dialog);
+    auto* image = new PathField("recordImage", "Имя файла или путь к BMP или PNG",
+                                "Изображения (*.bmp *.png)", false, &dialog);
+    auto* payload = new PathField("recordPayload", "Имя файла или путь к данным", "Все файлы (*)", false, &dialog);
     image->setText(QString::fromStdString(record.image));
     payload->setText(QString::fromStdString(record.payload));
     id->setObjectName("recordId");
@@ -109,7 +108,7 @@ static bool edit_record_form(QWidget* parent, Record& record, bool adding) {
     id->setMaxLength(10);
     form->addRow("Номер", id);
     form->addRow("Название", title);
-    form->addRow("Исходный BMP", image);
+    form->addRow("Исходное изображение", image);
     form->addRow("Файл данных", payload);
     layout->addLayout(form);
 
@@ -133,9 +132,9 @@ static bool edit_record_form(QWidget* parent, Record& record, bool adding) {
             if (!valid_title(updated.title))
                 throw runtime_error("Введите название длиной до 80 байт");
             if (adding || updated.image != record.image)
-                updated.image = catalog_file_name(image->text(), "bmp", imported);
+                updated.image = catalog_file_name(image->text(), true, imported);
             if (adding || updated.payload != record.payload)
-                updated.payload = catalog_file_name(payload->text(), "", imported);
+                updated.payload = catalog_file_name(payload->text(), false, imported);
 
             if (adding)
                 add_record(updated);
@@ -174,7 +173,7 @@ CatalogPage::CatalogPage(function<void(const Record&)> use_record, QWidget* pare
     source->addItems({"Исходный каталог", "Второй файл (отбор)"});
     auto* create = new QPushButton("Создать каталог", this);
     create->setObjectName("catalogCreate");
-    auto* select = new QPushButton("Отобрать по BMP…", this);
+    auto* select = new QPushButton("Отобрать по изображению…", this);
     select->setObjectName("catalogSelect");
     auto* folder = new QPushButton("Папка файлов", this);
     controls->addWidget(source);
@@ -207,7 +206,7 @@ CatalogPage::CatalogPage(function<void(const Record&)> use_record, QWidget* pare
 
     table = new QTableWidget(0, 4, this);
     table->setObjectName("catalogTable");
-    table->setHorizontalHeaderLabels({"Номер", "Название", "Исходный BMP", "Файл данных"});
+    table->setHorizontalHeaderLabels({"Номер", "Название", "Исходное изображение", "Файл данных"});
     table->setSelectionBehavior(QAbstractItemView::SelectRows);
     table->setSelectionMode(QAbstractItemView::SingleSelection);
     table->setEditTriggers(QAbstractItemView::NoEditTriggers);
@@ -257,12 +256,12 @@ CatalogPage::CatalogPage(function<void(const Record&)> use_record, QWidget* pare
         });
     });
     connect(select, &QPushButton::clicked, this, [this] {
-        const QString name = QInputDialog::getText(this, "Отбор во второй файл", "Точное имя исходного BMP (с учётом регистра)");
+        const QString name = QInputDialog::getText(this, "Отбор во второй файл", "Точное имя изображения (с учётом регистра)");
         if (name.isEmpty())
             return;
         run([this, name] {
             if (!valid_file_name(name.toStdString()))
-                throw runtime_error("Укажите имя BMP без пути");
+                throw runtime_error("Укажите имя изображения без пути");
             const auto count = select_records(name.toStdString());
             source->setCurrentIndex(1);
             refresh();
@@ -290,9 +289,15 @@ CatalogPage::CatalogPage(function<void(const Record&)> use_record, QWidget* pare
         run([this] {
             auto rows = load_records(source->currentIndex() == 0 ? PRIMARY_FILE : SELECTED_FILE);
             const auto part = filter->text().toStdString();
-            rows.erase(remove_if(rows.begin(), rows.end(), [&part](const Record& record) {
-                return record.title.find(part) == string::npos;
-            }), rows.end());
+            size_t matching = 0;
+            for (size_t i = 0; i < rows.size(); i++) {
+                if (rows[i].title.find(part) != string::npos) {
+                    if (matching != i)
+                        rows[matching] = ::move(rows[i]);
+                    matching++;
+                }
+            }
+            rows.resize(matching);
             show_records(rows);
             set_status(QString("Найдено заданий: %1.").arg(rows.size()));
         });
@@ -354,7 +359,7 @@ void CatalogPage::refresh() {
     const char* file = source->currentIndex() == 0 ? PRIMARY_FILE : SELECTED_FILE;
     if (!file_exists(file)) {
         set_status(source->currentIndex() == 0 ? "Создайте исходный каталог, чтобы добавлять задания."
-                                              : "Сначала выполните отбор по имени BMP.");
+                                              : "Сначала выполните отбор по имени изображения.");
         return;
     }
     const auto rows = load_records(file);

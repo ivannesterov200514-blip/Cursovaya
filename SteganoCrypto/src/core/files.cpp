@@ -1,6 +1,6 @@
 #include "files.h"
 
-#include <chrono>
+#include <cstdlib>
 #include <stdexcept>
 
 #include <fcntl.h>
@@ -25,17 +25,11 @@ WorkspaceLock::~WorkspaceLock() {
 }
 
 FileWriter::FileWriter(const fs::path& path) : destination(path) {
-    const auto stamp = chrono::steady_clock::now().time_since_epoch().count();
-    const fs::path parent = path.parent_path();
-    for (int i = 0; i < 100; i++) {
-        fs::path candidate = parent / (".stego-tmp-" + to_string(stamp) + "-" + to_string(i));
-        if (fs::create_directory(candidate)) {
-            temp_dir = candidate;
-            break;
-        }
-    }
-    if (temp_dir.empty())
+    string pattern = (path.parent_path() / ".stego-tmp-XXXXXX").string();
+    // Временный каталог с правами 0700 закрывает доступ к данным до проверки метки.
+    if (!mkdtemp(pattern.data()))
         throw runtime_error("Не удалось создать временный каталог");
+    temp_dir = pattern;
 
     file.open(temp_dir / "data", ios::binary);
     if (!file) {

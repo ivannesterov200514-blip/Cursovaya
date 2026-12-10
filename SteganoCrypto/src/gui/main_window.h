@@ -2,14 +2,15 @@
 #include "../core/records.h"
 #include <QMainWindow>
 #include <cstdint>
-#include <functional>
 #include <optional>
 
 using namespace std;
 
 struct ExtractedData;
+struct StegoJob;
 class QCloseEvent;
 class QLabel;
+class QLineEdit;
 class QPlainTextEdit;
 class QRadioButton;
 class QStackedWidget;
@@ -29,7 +30,9 @@ private:
     void hide_message();
     void extract_message();
     void open_record(const Record& record);
-    void run_operation(QLabel* status, const QString& progress, function<ExtractedData()> work, function<void(const ExtractedData&)> finished);
+    void start_operation(const StegoJob& job);
+    void show_hidden(const filesystem::path& output, const ExtractedData& result);
+    void show_extracted(const filesystem::path& output, const ExtractedData& result);
 
     QTabWidget* tabs;
     PathField* cover;
@@ -38,15 +41,18 @@ private:
     QRadioButton* file_mode;
     QStackedWidget* payload_pages;
     QPlainTextEdit* message;
+    QLineEdit* hide_password;
     QLabel* preview;
     QLabel* cover_size;
     QLabel* byte_count;
     QLabel* hide_status;
     optional<uint64_t> capacity;
+    bool capacity_scanning = false;
     bool busy = false;
 
     PathField* stego_image;
     PathField* extract_output;
+    QLineEdit* extract_password;
     QPlainTextEdit* extracted_text;
     QLabel* extract_status;
 };

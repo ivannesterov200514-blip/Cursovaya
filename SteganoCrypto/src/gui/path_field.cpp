@@ -60,6 +60,13 @@ QString qt_path(const fs::path& path) {
     return QString::fromStdString(path.u8string());
 }
 
+QString image_suffix(const QString& path) {
+    const QString suffix = QFileInfo(path).suffix().toLower();
+    if (suffix != "bmp" && suffix != "png")
+        throw runtime_error("Выберите изображение BMP или PNG");
+    return suffix;
+}
+
 static void check_absolute(const QString& path) {
     if (path.isEmpty())
         throw runtime_error("Укажите путь к файлу");

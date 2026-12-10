@@ -1,0 +1,41 @@
+digraph SteganoCrypto {
+    // Координаты заданы в пунктах. Для вывода используется neato -n2.
+    graph [layout=neato, bgcolor="#ffffff", splines=line, pad=0.15,
+           fontname="DejaVu Sans", label="SteganoCrypto", labelloc="t", fontsize=19];
+    node [shape=box, width=2.06, height=0.84, fixedsize=true, style=filled,
+          color="#536174", fillcolor="#f1f5fb", fontcolor="#142137",
+          fontname="DejaVu Sans", fontsize=15, penwidth=1.15];
+    edge [color="#3e4d61", arrowsize=0.76, penwidth=1.32];
+
+    main [pos="184,432!", label=<<B>main.cpp</B><BR/><FONT POINT-SIZE="13">Запуск программы</FONT>>, fillcolor="#dce9f8"];
+    login [pos="0,324!", label=<<B>login_dialog</B><BR/><FONT POINT-SIZE="13">Диалог входа</FONT>>];
+    window [pos="368,324!", label=<<B>main_window</B><BR/><FONT POINT-SIZE="13">Главное окно</FONT>>];
+    catalog [pos="184,216!", label=<<B>catalog_page</B><BR/><FONT POINT-SIZE="13">Каталог заданий<BR/>и импорт файлов</FONT>>];
+    paths [pos="368,216!", label=<<B>path_field</B><BR/><FONT POINT-SIZE="13">Выбор файлов<BR/>и проверка путей</FONT>>];
+
+    node [fillcolor="#f7f8fa"];
+    bmp [pos="552,324!", label=<<B>bmp</B><BR/><FONT POINT-SIZE="13">Чтение заголовка<BR/>и размеров BMP</FONT>>];
+    stego [pos="552,216!", label=<<B>stego</B><BR/><FONT POINT-SIZE="13">Чтение и запись<BR/>скрытых данных</FONT>>];
+    pvd [pos="736,216!", label=<<B>pvd</B><BR/><FONT POINT-SIZE="13">Разность каналов<BR/>в парах пикселей</FONT>>];
+    auth [pos="0,108!", label=<<B>auth</B><BR/><FONT POINT-SIZE="13">Проверка пароля</FONT>>];
+    records [pos="184,108!", label=<<B>records</B><BR/><FONT POINT-SIZE="13">Чтение и запись<BR/>каталога</FONT>>];
+    files [pos="368,0!", label=<<B>files</B><BR/><FONT POINT-SIZE="13">Файловые операции<BR/>и блокировка</FONT>>];
+    crypto [pos="552,0!", label=<<B>payload_crypto</B><BR/><FONT POINT-SIZE="13">Шифрование<BR/>AES-256-GCM</FONT>>];
+
+    main -> login;
+    main -> window;
+    login -> auth;
+    window -> catalog;
+    window -> paths;
+    window -> stego;
+    window -> bmp;
+    catalog -> paths;
+    catalog -> records;
+    stego -> bmp;
+    auth -> files;
+    records -> files;
+    paths -> files;
+    stego -> files;
+    stego -> crypto;
+    stego -> pvd;
+}
