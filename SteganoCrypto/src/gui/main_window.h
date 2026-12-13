@@ -8,6 +8,9 @@ using namespace std;
 
 struct ExtractedData;
 struct StegoJob;
+struct TaskResult;
+struct CapacityResult;
+template <typename T> class QFutureWatcher;
 class QCloseEvent;
 class QLabel;
 class QLineEdit;
@@ -15,22 +18,24 @@ class QPlainTextEdit;
 class QRadioButton;
 class QStackedWidget;
 class QTabWidget;
+class QTimer;
 class PathField;
 
 class MainWindow : public QMainWindow {
-public:
-    explicit MainWindow(QWidget* parent = nullptr);
-
 private:
     QWidget* make_hide_page();
     QWidget* make_extract_page();
     void closeEvent(QCloseEvent* event) override;
+    void image_changed();
+    void mode_changed(bool from_file);
     void update_preview();
+    void capacity_ready();
     void update_capacity();
     void hide_message();
     void extract_message();
     void open_record(const Record& record);
     void start_operation(const StegoJob& job);
+    void operation_ready();
     void show_hidden(const filesystem::path& output, const ExtractedData& result);
     void show_extracted(const filesystem::path& output, const ExtractedData& result);
 
@@ -46,6 +51,11 @@ private:
     QLabel* cover_size;
     QLabel* byte_count;
     QLabel* hide_status;
+    QTimer* preview_timer;
+    QFutureWatcher<CapacityResult>* capacity_task;
+    QFutureWatcher<TaskResult>* task;
+    QString preview_path;
+    QString image_size;
     optional<uint64_t> capacity;
     bool capacity_scanning = false;
     bool busy = false;
@@ -55,4 +65,7 @@ private:
     QLineEdit* extract_password;
     QPlainTextEdit* extracted_text;
     QLabel* extract_status;
+
+public:
+    explicit MainWindow(QWidget* parent = nullptr);
 };

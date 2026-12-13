@@ -81,25 +81,41 @@ static string catalog_file_name(const QString& value, bool image, vector<Importe
     return name;
 }
 
-static bool edit_record_form(QWidget* parent, Record& record, bool adding) {
-    QDialog dialog(parent);
-    dialog.setObjectName("recordDialog");
-    dialog.setWindowTitle(adding ? "Добавить задание" : "Изменить задание");
-    dialog.setMinimumWidth(550);
-    auto* layout = new QVBoxLayout(&dialog);
+class RecordDialog : public QDialog {
+private:
+    void save_record();
+
+    Record original;
+    bool adding;
+    QLineEdit* id;
+    QLineEdit* title;
+    PathField* image;
+    PathField* payload;
+    QLabel* error;
+
+public:
+    RecordDialog(QWidget* parent, const Record& record, bool adding);
+};
+
+RecordDialog::RecordDialog(QWidget* parent, const Record& record, bool adding)
+    : QDialog(parent), original(record), adding(adding) {
+    setObjectName("recordDialog");
+    setWindowTitle(adding ? "Добавить задание" : "Изменить задание");
+    setMinimumWidth(550);
+    auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(22, 20, 22, 20);
     auto* hint = new QLabel("Выберите файлы или введите их имена из папки каталога. "
-                            "При сохранении выбранные файлы будут скопированы в эту папку.", &dialog);
+                            "При сохранении выбранные файлы будут скопированы в эту папку.", this);
     hint->setWordWrap(true);
     hint->setObjectName("muted");
     layout->addWidget(hint);
 
     auto* form = new QFormLayout;
-    auto* id = new QLineEdit(adding ? QString() : QString::number(record.id), &dialog);
-    auto* title = new QLineEdit(QString::fromStdString(record.title), &dialog);
-    auto* image = new PathField("recordImage", "Имя файла или путь к BMP или PNG",
-                                "Изображения (*.bmp *.png)", false, &dialog);
-    auto* payload = new PathField("recordPayload", "Имя файла или путь к данным", "Все файлы (*)", false, &dialog);
+    id = new QLineEdit(adding ? QString() : QString::number(record.id), this);
+    title = new QLineEdit(QString::fromStdString(record.title), this);
+    image = new PathField("recordImage", "Имя файла или путь к BMP или PNG",
+                                "Изображения (*.bmp *.png)", false, this);
+    payload = new PathField("recordPayload", "Имя файла или путь к данным", "Все файлы (*)", false, this);
     image->setText(QString::fromStdString(record.image));
     payload->setText(QString::fromStdString(record.payload));
     id->setObjectName("recordId");
@@ -112,49 +128,50 @@ static bool edit_record_form(QWidget* parent, Record& record, bool adding) {
     form->addRow("Файл данных", payload);
     layout->addLayout(form);
 
-    auto* error = new QLabel(&dialog);
+    error = new QLabel(this);
     error->setObjectName("loginError");
     error->setWordWrap(true);
     error->hide();
     layout->addWidget(error);
-    auto* buttons = new QDialogButtonBox(&dialog);
+    auto* buttons = new QDialogButtonBox(this);
     auto* save = buttons->addButton(adding ? "Добавить" : "Сохранить", QDialogButtonBox::AcceptRole);
     save->setObjectName("recordSave");
     save->setProperty("primary", true);
     buttons->addButton("Отмена", QDialogButtonBox::RejectRole);
     layout->addWidget(buttons);
-    QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-    QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, [&] {
-        vector<ImportedFile> imported;
-        try {
-            imported.reserve(2);
-            Record updated{read_id(id->text()), title->text().toStdString(), image->text().toStdString(), payload->text().toStdString()};
-            if (!valid_title(updated.title))
-                throw runtime_error("Введите название длиной до 80 байт");
-            if (adding || updated.image != record.image)
-                updated.image = catalog_file_name(image->text(), true, imported);
-            if (adding || updated.payload != record.payload)
-                updated.payload = catalog_file_name(payload->text(), false, imported);
+    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    connect(buttons, &QDialogButtonBox::accepted, this, &RecordDialog::save_record);
+}
 
-            if (adding)
-                add_record(updated);
-            else
-                edit_record(updated);
-            record = move(updated);
-            dialog.accept();
-        } catch (const exception& ex) {
-            QString message = QString::fromUtf8(ex.what());
-            for (const auto& file : imported) {
-                error_code cleanup_error;
-                filesystem::remove(file.destination, cleanup_error);
-                if (cleanup_error)
-                    message += "\nНе удалось удалить копию " + qt_path(file.destination);
-            }
-            error->setText(message);
-            error->show();
+void RecordDialog::save_record() {
+    vector<ImportedFile> imported;
+    try {
+        imported.reserve(2);
+        Record updated{read_id(id->text()), title->text().toStdString(),
+                       image->text().toStdString(), payload->text().toStdString()};
+        if (!valid_title(updated.title))
+            throw runtime_error("Введите название длиной до 80 байт");
+        if (adding || updated.image != original.image)
+            updated.image = catalog_file_name(image->text(), true, imported);
+        if (adding || updated.payload != original.payload)
+            updated.payload = catalog_file_name(payload->text(), false, imported);
+
+        if (adding)
+            add_record(updated);
+        else
+            edit_record(updated);
+        accept();
+    } catch (const exception& ex) {
+        QString message = QString::fromUtf8(ex.what());
+        for (const auto& file : imported) {
+            error_code cleanup_error;
+            filesystem::remove(file.destination, cleanup_error);
+            if (cleanup_error)
+                message += "\nНе удалось удалить копию " + qt_path(file.destination);
         }
-    });
-    return dialog.exec() == QDialog::Accepted;
+        error->setText(message);
+        error->show();
+    }
 }
 
 CatalogPage::CatalogPage(function<void(const Record&)> use_record, QWidget* parent)
@@ -187,8 +204,8 @@ CatalogPage::CatalogPage(function<void(const Record&)> use_record, QWidget* pare
     search = new QLineEdit(this);
     search->setObjectName("catalogSearch");
     search->setPlaceholderText("Номер записи");
-    auto* find = new QPushButton("Найти", this);
-    find->setObjectName("catalogFind");
+    find_button = new QPushButton("Найти", this);
+    find_button->setObjectName("catalogFind");
     filter = new QLineEdit(this);
     filter->setObjectName("catalogFilter");
     filter->setPlaceholderText("Фрагмент названия");
@@ -197,7 +214,7 @@ CatalogPage::CatalogPage(function<void(const Record&)> use_record, QWidget* pare
     auto* reset = new QPushButton("Все записи", this);
     reset->setObjectName("catalogReset");
     queries->addWidget(search, 1);
-    queries->addWidget(find);
+    queries->addWidget(find_button);
     queries->addSpacing(10);
     queries->addWidget(filter, 2);
     queries->addWidget(apply_filter);
@@ -239,116 +256,158 @@ CatalogPage::CatalogPage(function<void(const Record&)> use_record, QWidget* pare
     status->setWordWrap(true);
     page->addWidget(status);
 
-    connect(source, &QComboBox::currentIndexChanged, this, [this, find] {
-        find->setEnabled(source->currentIndex() == 0);
-        search->setEnabled(source->currentIndex() == 0);
-        search->clear();
-        filter->clear();
-        run([this] { refresh(); });
-    });
-    connect(table, &QTableWidget::itemSelectionChanged, this, [this] { update_buttons(); });
-    connect(create, &QPushButton::clicked, this, [this] {
-        run([this] {
-            create_records();
-            source->setCurrentIndex(0);
-            refresh();
-            set_status("Исходный каталог создан.");
-        });
-    });
-    connect(select, &QPushButton::clicked, this, [this] {
-        const QString name = QInputDialog::getText(this, "Отбор во второй файл", "Точное имя изображения (с учётом регистра)");
-        if (name.isEmpty())
-            return;
-        run([this, name] {
-            if (!valid_file_name(name.toStdString()))
-                throw runtime_error("Укажите имя изображения без пути");
-            const auto count = select_records(name.toStdString());
-            source->setCurrentIndex(1);
-            refresh();
-            set_status(QString("Во второй файл записано заданий: %1.").arg(count));
-        });
-    });
-    connect(folder, &QPushButton::clicked, this, [this] {
-        if (!QDesktopServices::openUrl(QUrl::fromLocalFile(QDir("files").absolutePath())))
-            set_status("Не удалось открыть папку файлов каталога.", true);
-    });
-    connect(find, &QPushButton::clicked, this, [this] {
-        run([this] {
-            Record record;
-            if (find_record(read_id(search->text()), record)) {
-                show_records({record});
-                set_status("Запись найдена.");
-            } else {
-                show_records({});
-                set_status("Запись с таким номером не найдена.");
-            }
-        });
-    });
-    connect(search, &QLineEdit::returnPressed, find, &QPushButton::click);
-    connect(apply_filter, &QPushButton::clicked, this, [this] {
-        run([this] {
-            auto rows = load_records(source->currentIndex() == 0 ? PRIMARY_FILE : SELECTED_FILE);
-            const auto part = filter->text().toStdString();
-            size_t matching = 0;
-            for (size_t i = 0; i < rows.size(); i++) {
-                if (rows[i].title.find(part) != string::npos) {
-                    if (matching != i)
-                        rows[matching] = ::move(rows[i]);
-                    matching++;
-                }
-            }
-            rows.resize(matching);
-            show_records(rows);
-            set_status(QString("Найдено заданий: %1.").arg(rows.size()));
-        });
-    });
+    connect(source, &QComboBox::currentIndexChanged, this, &CatalogPage::source_changed);
+    connect(table, &QTableWidget::itemSelectionChanged, this, &CatalogPage::update_buttons);
+    connect(create, &QPushButton::clicked, this, &CatalogPage::create_catalog);
+    connect(select, &QPushButton::clicked, this, &CatalogPage::select_by_image);
+    connect(folder, &QPushButton::clicked, this, &CatalogPage::open_folder);
+    connect(find_button, &QPushButton::clicked, this, &CatalogPage::search_record);
+    connect(search, &QLineEdit::returnPressed, find_button, &QPushButton::click);
+    connect(apply_filter, &QPushButton::clicked, this, &CatalogPage::filter_records);
     connect(filter, &QLineEdit::returnPressed, apply_filter, &QPushButton::click);
-    connect(reset, &QPushButton::clicked, this, [this] {
-        search->clear();
-        filter->clear();
-        run([this] { refresh(); });
-    });
-    connect(add, &QPushButton::clicked, this, [this] {
-        Record record;
-        if (edit_record_form(this, record, true)) {
-            source->setCurrentIndex(0);
-            run([this] { refresh(); set_status("Запись добавлена."); });
-        }
-    });
-    connect(edit_button, &QPushButton::clicked, this, [this] {
-        run([this] {
-            auto record = current_record();
-            if (edit_record_form(this, record, false)) {
-                refresh();
-                set_status("Запись изменена.");
-            }
-        });
-    });
-    connect(delete_button, &QPushButton::clicked, this, [this] {
-        run([this] {
-            const auto record = current_record();
-            QMessageBox dialog(QMessageBox::Question, "Удалить запись", QString("Удалить задание № %1?").arg(record.id), QMessageBox::NoButton, this);
-            auto* remove = dialog.addButton("Удалить", QMessageBox::AcceptRole);
-            auto* cancel = dialog.addButton("Отмена", QMessageBox::RejectRole);
-            dialog.setDefaultButton(cancel);
-            dialog.exec();
-            if (dialog.clickedButton() != remove)
-                return;
-            delete_record(record.id);
-            refresh();
-            set_status("Запись удалена.");
-        });
-    });
-    connect(use_button, &QPushButton::clicked, this, [this] {
-        run([this] { this->use_record(current_record()); });
-    });
+    connect(reset, &QPushButton::clicked, this, &CatalogPage::clear_search);
+    connect(add, &QPushButton::clicked, this, &CatalogPage::add_item);
+    connect(edit_button, &QPushButton::clicked, this, &CatalogPage::change_item);
+    connect(delete_button, &QPushButton::clicked, this, &CatalogPage::remove_item);
+    connect(use_button, &QPushButton::clicked, this, &CatalogPage::open_selected);
 
-    run([this] { refresh(); });
+    source_changed();
 }
 
-void CatalogPage::run(const function<void()>& operation) {
+void CatalogPage::source_changed() {
+    bool original = source->currentIndex() == 0;
+    find_button->setEnabled(original);
+    search->setEnabled(original);
+    clear_search();
+}
+
+void CatalogPage::create_catalog() {
     try {
-        operation();
+        create_records();
+        source->setCurrentIndex(0);
+        refresh();
+        set_status("Исходный каталог создан.");
+    } catch (const exception& error) {
+        set_status(QString::fromUtf8(error.what()), true);
+    }
+}
+
+void CatalogPage::select_by_image() {
+    QString name = QInputDialog::getText(this, "Отбор во второй файл", "Точное имя изображения (с учётом регистра)");
+    if (name.isEmpty())
+        return;
+
+    try {
+        if (!valid_file_name(name.toStdString()))
+            throw runtime_error("Укажите имя изображения без пути");
+        auto count = select_records(name.toStdString());
+        source->setCurrentIndex(1);
+        refresh();
+        set_status(QString("Во второй файл записано заданий: %1.").arg(count));
+    } catch (const exception& error) {
+        set_status(QString::fromUtf8(error.what()), true);
+    }
+}
+
+void CatalogPage::open_folder() {
+    if (!QDesktopServices::openUrl(QUrl::fromLocalFile(QDir("files").absolutePath())))
+        set_status("Не удалось открыть папку файлов каталога.", true);
+}
+
+void CatalogPage::search_record() {
+    try {
+        Record record;
+        if (find_record(read_id(search->text()), record)) {
+            show_records({record});
+            set_status("Запись найдена.");
+        } else {
+            show_records({});
+            set_status("Запись с таким номером не найдена.");
+        }
+    } catch (const exception& error) {
+        set_status(QString::fromUtf8(error.what()), true);
+    }
+}
+
+void CatalogPage::filter_records() {
+    try {
+        auto rows = load_records(source->currentIndex() == 0 ? PRIMARY_FILE : SELECTED_FILE);
+        auto part = filter->text().toStdString();
+        size_t count = 0;
+        for (size_t i = 0; i < rows.size(); i++) {
+            if (rows[i].title.find(part) != string::npos) {
+                if (count != i)
+                    rows[count] = ::move(rows[i]);
+                count++;
+            }
+        }
+        rows.resize(count);
+        show_records(rows);
+        set_status(QString("Найдено заданий: %1.").arg(count));
+    } catch (const exception& error) {
+        set_status(QString::fromUtf8(error.what()), true);
+    }
+}
+
+void CatalogPage::clear_search() {
+    search->clear();
+    filter->clear();
+    try {
+        refresh();
+    } catch (const exception& error) {
+        set_status(QString::fromUtf8(error.what()), true);
+    }
+}
+
+void CatalogPage::add_item() {
+    try {
+        Record record;
+        RecordDialog dialog(this, record, true);
+        if (dialog.exec() == QDialog::Accepted) {
+            source->setCurrentIndex(0);
+            refresh();
+            set_status("Запись добавлена.");
+        }
+    } catch (const exception& error) {
+        set_status(QString::fromUtf8(error.what()), true);
+    }
+}
+
+void CatalogPage::change_item() {
+    try {
+        auto record = current_record();
+        RecordDialog dialog(this, record, false);
+        if (dialog.exec() == QDialog::Accepted) {
+            refresh();
+            set_status("Запись изменена.");
+        }
+    } catch (const exception& error) {
+        set_status(QString::fromUtf8(error.what()), true);
+    }
+}
+
+void CatalogPage::remove_item() {
+    try {
+        auto record = current_record();
+        QMessageBox dialog(QMessageBox::Question, "Удалить запись",
+                           QString("Удалить задание № %1?").arg(record.id), QMessageBox::NoButton, this);
+        auto* remove = dialog.addButton("Удалить", QMessageBox::AcceptRole);
+        auto* cancel = dialog.addButton("Отмена", QMessageBox::RejectRole);
+        dialog.setDefaultButton(cancel);
+        dialog.exec();
+        if (dialog.clickedButton() != remove)
+            return;
+        delete_record(record.id);
+        refresh();
+        set_status("Запись удалена.");
+    } catch (const exception& error) {
+        set_status(QString::fromUtf8(error.what()), true);
+    }
+}
+
+void CatalogPage::open_selected() {
+    try {
+        use_record(current_record());
     } catch (const exception& error) {
         set_status(QString::fromUtf8(error.what()), true);
     }

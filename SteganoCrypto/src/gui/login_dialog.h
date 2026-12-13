@@ -5,9 +5,6 @@ class QLabel;
 class QLineEdit;
 
 class LoginDialog : public QDialog {
-public:
-    explicit LoginDialog(bool first_run, QWidget* parent = nullptr);
-
 private:
     void submit();
 
@@ -15,4 +12,7 @@ private:
     QLineEdit* password;
     QLineEdit* repeat = nullptr;
     QLabel* status;
+
+public:
+    explicit LoginDialog(bool first_run, QWidget* parent = nullptr);
 };

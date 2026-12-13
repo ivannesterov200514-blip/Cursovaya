@@ -1,10 +1,11 @@
 #pragma once
+#include "stego_stream.h"
+#include <array>
 #include <cstdint>
 #include <istream>
+#include <ostream>
 
 using namespace std;
-
-constexpr uint64_t STEGO_HEADER_SIZE = 8;
 
 struct Bmp {
     uint32_t width;
@@ -17,4 +18,24 @@ struct Bmp {
 };
 
 Bmp read_bmp(istream& file);
-uint64_t available_bytes(const Bmp& image);
+
+class BmpPixels : public ImagePixels {
+private:
+    char* take_bytes(size_t count);
+
+    istream& input;
+    Bmp bmp;
+    ostream* output;
+    uint64_t remaining;
+    uint64_t padding;
+    uint64_t channels_left;
+    array<char, 64 * 1024> buffer;
+    size_t position = 0;
+    size_t loaded = 0;
+
+public:
+    BmpPixels(istream& input, const Bmp& bmp, ostream* output = nullptr);
+
+    PixelPair next_pair() override;
+    void copy_remaining();
+};

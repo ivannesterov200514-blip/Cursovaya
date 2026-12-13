@@ -15,6 +15,7 @@ add_executable(steganocrypto
     src/core/bmp.cpp
     src/core/files.cpp
     src/core/payload_crypto.cpp
+    src/core/png.cpp
     src/core/pvd.cpp
     src/core/records.cpp
     src/core/stego.cpp

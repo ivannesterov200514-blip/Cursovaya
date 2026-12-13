@@ -26,7 +26,6 @@ WorkspaceLock::~WorkspaceLock() {
 
 FileWriter::FileWriter(const fs::path& path) : destination(path) {
     string pattern = (path.parent_path() / ".stego-tmp-XXXXXX").string();
-    // Временный каталог с правами 0700 закрывает доступ к данным до проверки метки.
     if (!mkdtemp(pattern.data()))
         throw runtime_error("Не удалось создать временный каталог");
     temp_dir = pattern;
@@ -99,6 +98,11 @@ void write_number(ostream& file, uint32_t value) {
         file.put(static_cast<char>(value & 255u));
         value >>= 8;
     }
+}
+
+void write_block(ostream& output, const char* data, size_t count) {
+    if (!output.write(data, static_cast<streamsize>(count)))
+        throw runtime_error("Ошибка записи результата. Проверьте доступное место на диске");
 }
 
 uint32_t read_number(istream& file) {

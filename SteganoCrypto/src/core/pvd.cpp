@@ -27,7 +27,6 @@ uint8_t pvd_value(uint8_t first, uint8_t second, PvdRange range) {
 void pvd_write(uint8_t& first, uint8_t& second, PvdRange range, uint8_t value) {
     const int magnitude = range.lower + value;
     const int difference = first > second ? -magnitude : magnitude;
-    // Сохраняем новую разность даже у границ 0 и 255.
     const int adjusted = clamp((first + second - difference) / 2,
                                max(0, -difference), min(255, 255 - difference));
     first = static_cast<uint8_t>(adjusted);
@@ -57,7 +56,6 @@ void PvdStream::finish_pair() {
 }
 
 void PvdStream::put(uint8_t byte) {
-    // Собираем биты в число размером от трёх до семи битов для текущей пары.
     for (int shift = 7; shift >= 0; shift--) {
         if (pending == 0)
             next_channel_pair();
@@ -92,6 +90,11 @@ uint8_t PvdStream::get() {
         result = static_cast<uint8_t>((result << 1) | ((value >> pending) & 1u));
     }
     return result;
+}
+
+void PvdStream::read(uint8_t* bytes, size_t count) {
+    for (size_t i = 0; i < count; i++)
+        bytes[i] = get();
 }
 
 uint64_t PvdStream::capacity() {

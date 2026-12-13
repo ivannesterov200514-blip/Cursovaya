@@ -1,6 +1,8 @@
 #include "bmp.h"
+#include "files.h"
 
-#include <array>
+#include <algorithm>
+#include <cstring>
 #include <limits>
 #include <stdexcept>
 
@@ -57,6 +59,65 @@ Bmp read_bmp(istream& file) {
     return {width, height, top_down, file_size, offset, row_bytes, row_stride};
 }
 
-uint64_t available_bytes(const Bmp& image) {
-    return image.row_bytes * image.height / 8;
+static void read_block(istream& input, char* data, size_t count) {
+    if (!input.read(data, static_cast<streamsize>(count)))
+        throw runtime_error("Ошибка чтения BMP");
+}
+
+static void copy_bytes(istream& input, ostream& output, uint64_t length) {
+    array<char, 64 * 1024> buffer;
+    while (length != 0) {
+        const size_t count = static_cast<size_t>(min<uint64_t>(length, buffer.size()));
+        read_block(input, buffer.data(), count);
+        write_block(output, buffer.data(), count);
+        length -= count;
+    }
+}
+
+BmpPixels::BmpPixels(istream& input, const Bmp& bmp, ostream* output)
+    : input(input), bmp(bmp), output(output), remaining(bmp.file_size - bmp.pixel_offset),
+      padding(bmp.row_stride - bmp.row_bytes), channels_left(bmp.row_bytes) {
+    if (output) {
+        input.seekg(0);
+        copy_bytes(input, *output, bmp.pixel_offset);
+    }
+    input.clear();
+    input.seekg(static_cast<streamoff>(bmp.pixel_offset));
+}
+
+PixelPair BmpPixels::next_pair() {
+    if (channels_left < 6) {
+        take_bytes(static_cast<size_t>(channels_left + padding));
+        channels_left = bmp.row_bytes;
+    }
+    channels_left -= 6;
+    auto* pair = reinterpret_cast<uint8_t*>(take_bytes(6));
+    return {pair, pair + 3};
+}
+
+void BmpPixels::copy_remaining() {
+    write_block(*output, buffer.data(), loaded);
+    copy_bytes(input, *output, remaining);
+    if (input.peek() != char_traits<char>::eof() || input.bad())
+        throw runtime_error("BMP изменился или недоступен для чтения");
+}
+
+char* BmpPixels::take_bytes(size_t count) {
+    // Переносим начало пары, если она попала на границу блока.
+    if (loaded - position < count) {
+        if (output && position != 0)
+            write_block(*output, buffer.data(), position);
+        const size_t unused = loaded - position;
+        memmove(buffer.data(), buffer.data() + position, unused);
+        const size_t read = static_cast<size_t>(min<uint64_t>(remaining, buffer.size() - unused));
+        read_block(input, buffer.data() + unused, read);
+        loaded = unused + read;
+        remaining -= read;
+        position = 0;
+        if (loaded < count)
+            throw runtime_error("Пиксельные данные BMP обрезаны");
+    }
+    char* start = buffer.data() + position;
+    position += count;
+    return start;
 }

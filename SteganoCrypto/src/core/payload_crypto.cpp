@@ -34,7 +34,6 @@ PayloadCipher::PayloadCipher(bool encrypt, const string& password, const CipherP
     if (!initialized)
         throw runtime_error("Не удалось настроить шифрование данных");
 
-    // Проверяем метку формата и длину вместе с зашифрованными данными.
     array<unsigned char, 8> header{};
     copy(signature.begin(), signature.end(), header.begin());
     for (size_t i = 0; i < 4; i++)

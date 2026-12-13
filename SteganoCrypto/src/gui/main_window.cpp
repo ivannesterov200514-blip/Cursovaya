@@ -79,7 +79,62 @@ static void status_message(QLabel* status, const QString& message, bool error = 
     status->setText(message);
 }
 
+struct CapacityResult {
+    optional<uint64_t> bytes;
+    QString error;
+};
+
+static CapacityResult calculate_capacity(const fs::path& path) {
+    try {
+        return {image_capacity(path), {}};
+    } catch (const exception& error) {
+        return {nullopt, QString::fromUtf8(error.what())};
+    }
+}
+
+enum class Operation { HideText, HideFile, Extract };
+
+struct StegoJob {
+    Operation operation;
+    fs::path image;
+    fs::path output;
+    fs::path payload;
+    string text;
+    string password;
+};
+
+struct TaskResult {
+    ExtractedData data{};
+    fs::path output;
+    bool extracting = false;
+    QString error;
+};
+
+static TaskResult perform_operation(const StegoJob& job) {
+    TaskResult result;
+    result.output = job.output;
+    result.extracting = job.operation == Operation::Extract;
+    try {
+        if (result.extracting) {
+            constexpr size_t PREVIEW_LIMIT = 256 * 1024;
+            result.data = extract_data(job.image, job.output, PREVIEW_LIMIT, job.password);
+        } else if (job.operation == Operation::HideFile) {
+            result.data.size = hide_data(job.image, job.payload, job.output, job.password);
+        } else {
+            result.data.size = hide_text(job.image, job.text, job.output, job.password);
+        }
+    } catch (const exception& error) {
+        result.error = QString::fromUtf8(error.what());
+    }
+    return result;
+}
+
 MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
+    capacity_task = new QFutureWatcher<CapacityResult>(this);
+    connect(capacity_task, &QFutureWatcher<CapacityResult>::finished, this, &MainWindow::capacity_ready);
+    task = new QFutureWatcher<TaskResult>(this);
+    connect(task, &QFutureWatcher<TaskResult>::finished, this, &MainWindow::operation_ready);
+
     setWindowTitle("SteganoCrypto — скрытие данных в изображениях");
     resize(1080, 760);
     setMinimumSize(890, 690);
@@ -161,7 +216,7 @@ QWidget* MainWindow::make_hide_page() {
 
     hide_password = password_field(fields, form, "hideDataPassword", "Пароль для шифрования данных (необязательно)");
     hide_password->setToolTip("Пароль для данных задаётся отдельно. Шифрование занимает ещё 44 байта.");
-    hide_output = new PathField("hideOutputPath", "Путь к новому изображению в исходном формате",
+    hide_output = new PathField("hideOutputPath", "Папка или полный путь к новому изображению",
                                 "Изображения (*.bmp *.png)", true, fields);
     form->addSpacing(6);
     add_path(form, "Куда сохранить изображение", hide_output);
@@ -191,23 +246,15 @@ QWidget* MainWindow::make_hide_page() {
     hide_status->setMinimumHeight(42);
     layout->addWidget(hide_status);
 
-    auto* delay = new QTimer(page);
-    delay->setSingleShot(true);
-    delay->setInterval(250);
-    connect(cover->input(), &QLineEdit::textChanged, this, [this, delay] {
-        capacity.reset();
-        cover_size->setText("Ожидание расчёта вместимости…");
-        update_capacity();
-        delay->start();
-    });
-    connect(delay, &QTimer::timeout, this, &MainWindow::update_preview);
+    preview_timer = new QTimer(page);
+    preview_timer->setSingleShot(true);
+    preview_timer->setInterval(250);
+    connect(cover->input(), &QLineEdit::textChanged, this, &MainWindow::image_changed);
+    connect(preview_timer, &QTimer::timeout, this, &MainWindow::update_preview);
     connect(message, &QPlainTextEdit::textChanged, this, &MainWindow::update_capacity);
     connect(text_file->input(), &QLineEdit::textChanged, this, &MainWindow::update_capacity);
     connect(hide_password, &QLineEdit::textChanged, this, &MainWindow::update_capacity);
-    connect(file_mode, &QRadioButton::toggled, this, [this](bool enabled) {
-        payload_pages->setCurrentIndex(enabled ? 1 : 0);
-        update_capacity();
-    });
+    connect(file_mode, &QRadioButton::toggled, this, &MainWindow::mode_changed);
     connect(hide_button, &QPushButton::clicked, this, &MainWindow::hide_message);
     return page;
 }
@@ -233,7 +280,7 @@ QWidget* MainWindow::make_extract_page() {
                                 "Изображения (*.bmp *.png)", false, fields);
     add_path(form, "Изображение со скрытыми данными", stego_image);
     form->addSpacing(6);
-    extract_output = new PathField("extractOutputPath", "Путь с расширением исходного файла", "Все файлы (*)", true, fields);
+    extract_output = new PathField("extractOutputPath", "Папка или путь с нужным расширением", "Все файлы (*)", true, fields);
     add_path(form, "Куда сохранить извлечённые данные", extract_output);
     extract_password = password_field(fields, form, "extractDataPassword", "Пароль, если данные были зашифрованы");
     form->addStretch();
@@ -268,8 +315,6 @@ static QImage make_thumbnail(ifstream& file, const Bmp& bmp) {
     size.setHeight(max(1, size.height()));
     QImage image(size, QImage::Format_RGB888);
 
-    // Для предпросмотра читаем только строки, которые попадают в миниатюру.
-    // Если даже одна строка слишком длинная, читаем только нужные пиксели.
     constexpr uint64_t ROW_LIMIT = 128 * 1024;
     vector<char> row(bmp.row_bytes <= ROW_LIMIT ? static_cast<size_t>(bmp.row_bytes) : 0);
     for (int y = 0; y < size.height(); y++) {
@@ -299,17 +344,16 @@ static QImage make_thumbnail(ifstream& file, const Bmp& bmp) {
     return image;
 }
 
-struct CapacityResult {
-    optional<uint64_t> bytes;
-    QString error;
-};
+void MainWindow::image_changed() {
+    capacity.reset();
+    cover_size->setText("Ожидание расчёта вместимости…");
+    update_capacity();
+    preview_timer->start();
+}
 
-static CapacityResult calculate_capacity(const fs::path& path) {
-    try {
-        return {image_capacity(path), {}};
-    } catch (const exception& error) {
-        return {nullopt, QString::fromUtf8(error.what())};
-    }
+void MainWindow::mode_changed(bool from_file) {
+    payload_pages->setCurrentIndex(from_file ? 1 : 0);
+    update_capacity();
 }
 
 void MainWindow::update_preview() {
@@ -331,7 +375,6 @@ void MainWindow::update_preview() {
                 if (!size.isValid() || size.isEmpty())
                     throw runtime_error("Не удалось прочитать размеры PNG");
                 const uint64_t pixels = static_cast<uint64_t>(size.width()) * size.height();
-                // Крупные PNG декодируем только в фоновом потоке при обработке.
                 if (pixels <= 4'000'000) {
                     QSize scaled = size;
                     scaled.scale(286, 218, Qt::KeepAspectRatio);
@@ -349,32 +392,32 @@ void MainWindow::update_preview() {
             } else {
                 preview->setText("Предпросмотр недоступен");
             }
-            const QString dimensions = QString("%1 × %2 px\n").arg(size.width()).arg(size.height());
-            cover_size->setText(dimensions + "Расчёт вместимости PVD…");
-            auto* watcher = new QFutureWatcher<CapacityResult>(this);
+            image_size = QString("%1 × %2 px\n").arg(size.width()).arg(size.height());
+            cover_size->setText(image_size + "Расчёт вместимости PVD…");
+            preview_path = selected;
             capacity_scanning = true;
-            connect(watcher, &QFutureWatcher<CapacityResult>::finished, this, [this, watcher, selected, dimensions] {
-                const auto result = watcher->result();
-                watcher->deleteLater();
-                capacity_scanning = false;
-                if (selected != cover->text()) {
-                    update_preview();
-                    return;
-                }
-                capacity = result.bytes;
-                if (!result.error.isEmpty())
-                    cover_size->setText(result.error);
-                else if (capacity)
-                    cover_size->setText(dimensions + QString("Вместимость PVD без шифрования: %1 байт").arg(*capacity));
-                else
-                    cover_size->setText(dimensions + "Заголовок сообщения не помещается");
-                update_capacity();
-            });
-            watcher->setFuture(QtConcurrent::run(calculate_capacity, path));
+            capacity_task->setFuture(QtConcurrent::run(calculate_capacity, path));
         } catch (const exception& error) {
             cover_size->setText(QString::fromUtf8(error.what()));
         }
     }
+    update_capacity();
+}
+
+void MainWindow::capacity_ready() {
+    const auto result = capacity_task->result();
+    capacity_scanning = false;
+    if (preview_path != cover->text()) {
+        update_preview();
+        return;
+    }
+    capacity = result.bytes;
+    if (!result.error.isEmpty())
+        cover_size->setText(result.error);
+    else if (capacity)
+        cover_size->setText(image_size + QString("Вместимость PVD без шифрования: %1 байт").arg(*capacity));
+    else
+        cover_size->setText(image_size + "Заголовок сообщения не помещается");
     update_capacity();
 }
 
@@ -404,72 +447,41 @@ void MainWindow::closeEvent(QCloseEvent* event) {
         QMainWindow::closeEvent(event);
 }
 
-enum class Operation { HideText, HideFile, Extract };
-
-struct StegoJob {
-    Operation operation;
-    fs::path image;
-    fs::path output;
-    fs::path payload;
-    string text;
-    string password;
-};
-
-struct TaskResult {
-    ExtractedData data{};
-    QString error;
-};
-
-static TaskResult perform_operation(const StegoJob& job) {
-    TaskResult result;
-    try {
-        if (job.operation == Operation::Extract) {
-            constexpr size_t PREVIEW_LIMIT = 256 * 1024;
-            result.data = extract_data(job.image, job.output, PREVIEW_LIMIT, job.password);
-        } else if (job.operation == Operation::HideFile) {
-            result.data.size = hide_data(job.image, job.payload, job.output, job.password);
-        } else {
-            result.data.size = hide_text(job.image, job.text, job.output, job.password);
-        }
-    } catch (const exception& error) {
-        result.error = QString::fromUtf8(error.what());
-    }
-    return result;
-}
-
 void MainWindow::start_operation(const StegoJob& job) {
     const bool extracting = job.operation == Operation::Extract;
     QLabel* status = extracting ? extract_status : hide_status;
-    const auto output = job.output;
     busy = true;
     tabs->setEnabled(false);
     status_message(status, extracting ? "Извлечение данных и запись файла…" : "Скрытие данных и запись изображения…");
-    auto* watcher = new QFutureWatcher<TaskResult>(this);
-    connect(watcher, &QFutureWatcher<TaskResult>::finished, this, [this, status, watcher, extracting, output] {
-        const auto result = watcher->result();
-        watcher->deleteLater();
-        busy = false;
-        tabs->setEnabled(true);
-        if (!result.error.isEmpty())
-            status_message(status, result.error, true);
-        else if (extracting)
-            show_extracted(output, result.data);
-        else
-            show_hidden(output, result.data);
-    });
-    watcher->setFuture(QtConcurrent::run(perform_operation, job));
+    task->setFuture(QtConcurrent::run(perform_operation, job));
+}
+
+void MainWindow::operation_ready() {
+    const auto result = task->result();
+    busy = false;
+    tabs->setEnabled(true);
+    if (!result.error.isEmpty()) {
+        QLabel* status = result.extracting ? extract_status : hide_status;
+        status_message(status, result.error, true);
+    } else if (result.extracting) {
+        show_extracted(result.output, result.data);
+    } else {
+        show_hidden(result.output, result.data);
+    }
 }
 
 void MainWindow::show_hidden(const fs::path& output, const ExtractedData& result) {
     const QString name = qt_path(output);
-    hide_output->setText(name);
+    if (!QFileInfo(hide_output->text()).isDir())
+        hide_output->setText(name);
     stego_image->setText(name);
     status_message(hide_status, QString("Скрыто %1 байт. Изображение сохранено: %2").arg(result.size).arg(name));
 }
 
 void MainWindow::show_extracted(const fs::path& output, const ExtractedData& data) {
     const QString name = qt_path(output);
-    extract_output->setText(name);
+    if (!QFileInfo(extract_output->text()).isDir())
+        extract_output->setText(name);
     QStringDecoder decoder(QStringDecoder::Utf8);
     const QString text = decoder(QByteArrayView(data.preview.data(), static_cast<qsizetype>(data.preview.size())));
     bool binary = false;
@@ -500,7 +512,7 @@ void MainWindow::hide_message() {
         StegoJob job{};
         job.operation = from_file ? Operation::HideFile : Operation::HideText;
         job.image = input_path(cover->text(), suffix);
-        job.output = output_path(hide_output->text(), suffix);
+        job.output = output_path(hide_output->text(), suffix, "result." + suffix);
         if (from_file)
             job.payload = input_path(text_file->text(), "");
         else
@@ -522,7 +534,7 @@ void MainWindow::extract_message() {
         job.operation = Operation::Extract;
         job.image = input_path(stego_image->text(), image_suffix(stego_image->text()));
         const QString typed = extract_output->text();
-        job.output = output_path(typed, QFileInfo(typed).suffix().isEmpty() ? "txt" : "");
+        job.output = output_path(typed, QFileInfo(typed).suffix().isEmpty() ? "txt" : "", "recovered.txt");
         job.password = extract_password->text().toStdString();
         start_operation(job);
     } catch (const exception& error) {

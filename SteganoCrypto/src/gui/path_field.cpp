@@ -12,8 +12,8 @@
 using namespace std;
 namespace fs = filesystem;
 
-PathField::PathField(const QString& name, const QString& placeholder, const QString& filter, bool save, QWidget* parent)
-    : QWidget(parent), edit(new QLineEdit(this)) {
+PathField::PathField(const QString& name, const QString& placeholder, const QString& filter, bool folder, QWidget* parent)
+    : QWidget(parent), edit(new QLineEdit(this)), filter(filter), folder(folder) {
     auto* layout = new QHBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(8);
@@ -21,22 +21,30 @@ PathField::PathField(const QString& name, const QString& placeholder, const QStr
     edit->setObjectName(name);
     edit->setPlaceholderText(placeholder);
     layout->addWidget(edit, 1);
-    auto* button = new QPushButton(save ? "Сохранить…" : "Выбрать…", this);
+    auto* button = new QPushButton(folder ? "Папка…" : "Выбрать…", this);
     layout->addWidget(button);
 
-    connect(button, &QPushButton::clicked, this, [this, filter, save] {
-        QString directory = text();
-        if (directory.isEmpty())
-            directory = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
-        if (directory.isEmpty())
-            directory = QDir::currentPath();
-        const QString selected = save
-            ? QFileDialog::getSaveFileName(this, "Выбрать путь сохранения", directory, filter, nullptr, QFileDialog::DontConfirmOverwrite)
-            : QFileDialog::getOpenFileName(this, "Выбрать файл", directory, filter);
-        if (!selected.isEmpty())
-            setText(selected);
-    });
+    connect(button, &QPushButton::clicked, this, &PathField::choose_path);
     setFocusProxy(edit);
+}
+
+void PathField::choose_path() {
+    QString directory = text();
+    if (directory.isEmpty())
+        directory = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+    if (directory.isEmpty())
+        directory = QDir::currentPath();
+
+    QString path;
+    if (folder) {
+        if (!QFileInfo(directory).isDir())
+            directory = QFileInfo(directory).absolutePath();
+        path = QFileDialog::getExistingDirectory(this, "Выбрать папку сохранения", directory);
+    } else {
+        path = QFileDialog::getOpenFileName(this, "Выбрать файл", directory, filter);
+    }
+    if (!path.isEmpty())
+        setText(path);
 }
 
 QLineEdit* PathField::input() const {
@@ -85,9 +93,24 @@ fs::path input_path(const QString& path, const QString& suffix) {
     return result;
 }
 
-fs::path output_path(const QString& path, const QString& suffix) {
+fs::path output_path(const QString& path, const QString& suffix, const QString& default_name) {
     check_absolute(path);
     const QFileInfo typed(path);
+    if (typed.isDir()) {
+        QDir directory(path);
+        QFileInfo default_file(default_name);
+        QString name = directory.filePath(default_name);
+        int number = 2;
+        while (QFileInfo::exists(name) || QFileInfo(name).isSymLink()) {
+            name = directory.filePath(default_file.completeBaseName() + "-" + QString::number(number) +
+                                      "." + default_file.suffix());
+            number++;
+        }
+        return fs_path(name);
+    }
+    if (path.endsWith('/'))
+        throw runtime_error("Папка для сохранения не найдена");
+
     QString name = path;
     if (typed.suffix().isEmpty() && !suffix.isEmpty())
         name += "." + suffix;
