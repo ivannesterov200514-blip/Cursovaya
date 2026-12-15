@@ -18,6 +18,7 @@ digraph SteganoCrypto {
     png [pos="736,324!", label=<<B>png</B><BR/><FONT POINT-SIZE="13">Чтение и запись<BR/>PNG через Qt</FONT>>];
     stego [pos="552,216!", label=<<B>stego</B><BR/><FONT POINT-SIZE="13">Чтение и запись<BR/>скрытых данных</FONT>>];
     pvd [pos="736,216!", label=<<B>pvd</B><BR/><FONT POINT-SIZE="13">Разность каналов<BR/>в парах пикселей</FONT>>];
+    wav [pos="736,108!", label=<<B>wav</B><BR/><FONT POINT-SIZE="13">Чтение WAV и<BR/>разность отсчётов</FONT>>];
     auth [pos="0,108!", label=<<B>auth</B><BR/><FONT POINT-SIZE="13">Проверка пароля</FONT>>];
     records [pos="184,108!", label=<<B>records</B><BR/><FONT POINT-SIZE="13">Чтение и запись<BR/>каталога</FONT>>];
     files [pos="368,0!", label=<<B>files</B><BR/><FONT POINT-SIZE="13">Файловые операции<BR/>и блокировка</FONT>>];
@@ -34,6 +35,7 @@ digraph SteganoCrypto {
     catalog -> records;
     stego -> bmp;
     stego -> png;
+    stego -> wav;
     auth -> files;
     records -> files;
     paths -> files;

@@ -16,11 +16,11 @@ struct ExtractedData {
 };
 
 // nullopt означает, что заголовок не помещается.
-optional<uint64_t> image_capacity(const filesystem::path& image);
+optional<uint64_t> carrier_capacity(const filesystem::path& carrier);
 
-uint64_t hide_data(const filesystem::path& image, const filesystem::path& data_file, const filesystem::path& output,
+uint64_t hide_data(const filesystem::path& carrier, const filesystem::path& data_file, const filesystem::path& output,
                    const string& password = "");
-uint64_t hide_text(const filesystem::path& image, const string& text, const filesystem::path& output,
+uint64_t hide_text(const filesystem::path& carrier, const string& text, const filesystem::path& output,
                    const string& password = "");
-ExtractedData extract_data(const filesystem::path& image, const filesystem::path& output, size_t preview_limit = 0,
+ExtractedData extract_data(const filesystem::path& carrier, const filesystem::path& output, size_t preview_limit = 0,
                            const string& password = "");

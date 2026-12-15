@@ -45,11 +45,11 @@ struct ImportedFile {
     filesystem::path destination;
 };
 
-static string catalog_file_name(const QString& value, bool image, vector<ImportedFile>& imported) {
+static string catalog_file_name(const QString& value, bool carrier, vector<ImportedFile>& imported) {
     if (value.isEmpty())
         throw runtime_error("Укажите имя файла или нажмите «Выбрать…»");
 
-    const QString suffix = image ? image_suffix(value) : QString{};
+    const QString suffix = carrier ? carrier_suffix(value) : QString{};
     if (!QDir::isAbsolutePath(value)) {
         string name = value.toStdString();
         user_file(name, false);
@@ -113,8 +113,8 @@ RecordDialog::RecordDialog(QWidget* parent, const Record& record, bool adding)
     auto* form = new QFormLayout;
     id = new QLineEdit(adding ? QString() : QString::number(record.id), this);
     title = new QLineEdit(QString::fromStdString(record.title), this);
-    image = new PathField("recordImage", "Имя файла или путь к BMP или PNG",
-                                "Изображения (*.bmp *.png)", false, this);
+    image = new PathField("recordImage", "Имя файла или путь к BMP, PNG или WAV",
+                                "Носители (*.bmp *.png *.wav)", false, this);
     payload = new PathField("recordPayload", "Имя файла или путь к данным", "Все файлы (*)", false, this);
     image->setText(QString::fromStdString(record.image));
     payload->setText(QString::fromStdString(record.payload));
@@ -124,7 +124,7 @@ RecordDialog::RecordDialog(QWidget* parent, const Record& record, bool adding)
     id->setMaxLength(10);
     form->addRow("Номер", id);
     form->addRow("Название", title);
-    form->addRow("Исходное изображение", image);
+    form->addRow("Файл-носитель", image);
     form->addRow("Файл данных", payload);
     layout->addLayout(form);
 
@@ -190,7 +190,7 @@ CatalogPage::CatalogPage(function<void(const Record&)> use_record, QWidget* pare
     source->addItems({"Исходный каталог", "Второй файл (отбор)"});
     auto* create = new QPushButton("Создать каталог", this);
     create->setObjectName("catalogCreate");
-    auto* select = new QPushButton("Отобрать по изображению…", this);
+    auto* select = new QPushButton("Отобрать по носителю…", this);
     select->setObjectName("catalogSelect");
     auto* folder = new QPushButton("Папка файлов", this);
     controls->addWidget(source);
@@ -223,7 +223,7 @@ CatalogPage::CatalogPage(function<void(const Record&)> use_record, QWidget* pare
 
     table = new QTableWidget(0, 4, this);
     table->setObjectName("catalogTable");
-    table->setHorizontalHeaderLabels({"Номер", "Название", "Исходное изображение", "Файл данных"});
+    table->setHorizontalHeaderLabels({"Номер", "Название", "Файл-носитель", "Файл данных"});
     table->setSelectionBehavior(QAbstractItemView::SelectRows);
     table->setSelectionMode(QAbstractItemView::SingleSelection);
     table->setEditTriggers(QAbstractItemView::NoEditTriggers);
@@ -293,13 +293,13 @@ void CatalogPage::create_catalog() {
 }
 
 void CatalogPage::select_by_image() {
-    QString name = QInputDialog::getText(this, "Отбор во второй файл", "Точное имя изображения (с учётом регистра)");
+    QString name = QInputDialog::getText(this, "Отбор во второй файл", "Точное имя носителя (с учётом регистра)");
     if (name.isEmpty())
         return;
 
     try {
         if (!valid_file_name(name.toStdString()))
-            throw runtime_error("Укажите имя изображения без пути");
+            throw runtime_error("Укажите имя носителя без пути");
         auto count = select_records(name.toStdString());
         source->setCurrentIndex(1);
         refresh();
@@ -418,7 +418,7 @@ void CatalogPage::refresh() {
     const char* file = source->currentIndex() == 0 ? PRIMARY_FILE : SELECTED_FILE;
     if (!file_exists(file)) {
         set_status(source->currentIndex() == 0 ? "Создайте исходный каталог, чтобы добавлять задания."
-                                              : "Сначала выполните отбор по имени изображения.");
+                                              : "Сначала выполните отбор по имени носителя.");
         return;
     }
     const auto rows = load_records(file);

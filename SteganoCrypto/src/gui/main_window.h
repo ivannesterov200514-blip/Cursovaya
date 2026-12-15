@@ -55,7 +55,7 @@ private:
     QFutureWatcher<CapacityResult>* capacity_task;
     QFutureWatcher<TaskResult>* task;
     QString preview_path;
-    QString image_size;
+    QString carrier_details;
     optional<uint64_t> capacity;
     bool capacity_scanning = false;
     bool busy = false;

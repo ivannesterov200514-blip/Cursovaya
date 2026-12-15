@@ -24,6 +24,6 @@ public:
 
 filesystem::path fs_path(const QString& path);
 QString qt_path(const filesystem::path& path);
-QString image_suffix(const QString& path);
+QString carrier_suffix(const QString& path);
 filesystem::path input_path(const QString& path, const QString& suffix);
 filesystem::path output_path(const QString& path, const QString& suffix, const QString& default_name);

@@ -19,6 +19,7 @@ add_executable(steganocrypto
     src/core/pvd.cpp
     src/core/records.cpp
     src/core/stego.cpp
+    src/core/wav.cpp
     src/gui/login_dialog.cpp
     src/gui/main_window.cpp
     src/gui/path_field.cpp

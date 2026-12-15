@@ -10,7 +10,7 @@ PvdRange pvd_range(uint8_t first, uint8_t second);
 uint8_t pvd_value(uint8_t first, uint8_t second, PvdRange range);
 void pvd_write(uint8_t& first, uint8_t& second, PvdRange range, uint8_t value);
 
-class PvdStream {
+class PvdStream : public StegoStream {
 private:
     void next_channel_pair();
     void finish_pair();
@@ -27,10 +27,8 @@ private:
 
 public:
     PvdStream(ImagePixels& pixels, uint64_t pairs);
-    void put(uint8_t byte);
-    void write(const uint8_t* bytes, size_t count);
-    void finish();
-    uint8_t get();
-    void read(uint8_t* bytes, size_t count);
+    void put(uint8_t byte) override;
+    void finish() override;
+    uint8_t get() override;
     uint64_t capacity();
 };

@@ -68,10 +68,10 @@ QString qt_path(const fs::path& path) {
     return QString::fromStdString(path.u8string());
 }
 
-QString image_suffix(const QString& path) {
+QString carrier_suffix(const QString& path) {
     const QString suffix = QFileInfo(path).suffix().toLower();
-    if (suffix != "bmp" && suffix != "png")
-        throw runtime_error("Выберите изображение BMP или PNG");
+    if (suffix != "bmp" && suffix != "png" && suffix != "wav")
+        throw runtime_error("Выберите файл BMP, PNG или WAV");
     return suffix;
 }
 
