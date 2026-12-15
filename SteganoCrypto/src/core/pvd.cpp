@@ -27,8 +27,7 @@ uint8_t pvd_value(uint8_t first, uint8_t second, PvdRange range) {
 void pvd_write(uint8_t& first, uint8_t& second, PvdRange range, uint8_t value) {
     const int magnitude = range.lower + value;
     const int difference = first > second ? -magnitude : magnitude;
-    const int adjusted = clamp((first + second - difference) / 2,
-                               max(0, -difference), min(255, 255 - difference));
+    const int adjusted = clamp((first + second - difference) / 2, max(0, -difference), min(255, 255 - difference));
     first = static_cast<uint8_t>(adjusted);
     second = static_cast<uint8_t>(adjusted + difference);
 }
@@ -42,6 +41,7 @@ void PvdStream::next_channel_pair() {
         group = pixels.next_pair();
         channel = 0;
     }
+
     first = group.first + channel;
     second = group.second + channel;
     channel++;
@@ -59,6 +59,7 @@ void PvdStream::put(uint8_t byte) {
     for (int shift = 7; shift >= 0; shift--) {
         if (pending == 0)
             next_channel_pair();
+
         value = static_cast<uint8_t>((value << 1) | ((byte >> shift) & 1u));
         pending++;
         if (pending == range.bits)
@@ -89,6 +90,7 @@ uint8_t PvdStream::get() {
 
 uint64_t PvdStream::capacity() {
     uint64_t bits = 0;
+    
     while (remaining > 0) {
         next_channel_pair();
         bits += range.bits;

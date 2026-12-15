@@ -1,6 +1,5 @@
 #include "bmp.h"
 #include "files.h"
-
 #include <algorithm>
 #include <cstring>
 #include <limits>
@@ -20,13 +19,16 @@ static uint32_t read_le(const array<unsigned char, 54>& bytes, size_t offset, in
 Bmp read_bmp(istream& file) {
     if (!file)
         throw runtime_error("Не удалось открыть BMP");
+
     file.seekg(0, ios::end);
     streamoff length = file.tellg();
+
     if (length > static_cast<streamoff>(numeric_limits<uint32_t>::max()))
         throw runtime_error("Размер BMP превышает предел формата: 4 ГиБ минус 1 байт");
 
     array<unsigned char, 54> bytes{};
     file.seekg(0);
+
     if (!file.read(reinterpret_cast<char*>(bytes.data()), bytes.size()) ||
         bytes[0] != 'B' || bytes[1] != 'M')
         throw runtime_error("Неверный заголовок BMP");
@@ -34,6 +36,7 @@ Bmp read_bmp(istream& file) {
     uint32_t file_size = read_le(bytes, 2, 4);
     uint32_t offset = read_le(bytes, 10, 4);
     uint32_t dib_size = read_le(bytes, 14, 4);
+
     if (file_size != length || dib_size < 40 || offset < 14 ||
         offset > file_size || dib_size > offset - 14)
         throw runtime_error("Неверный размер или смещение данных BMP");
@@ -49,10 +52,13 @@ Bmp read_bmp(istream& file) {
 
     bool top_down = raw_height > 0x7fffffffu;
     uint32_t height = raw_height;
+
     if (top_down)
         height = 0u - raw_height;
+
     uint64_t row_bytes = static_cast<uint64_t>(width) * 3;
     uint64_t row_stride = (row_bytes + 3) / 4 * 4;
+
     if (row_stride > (file_size - offset) / height)
         throw runtime_error("Пиксельные данные BMP обрезаны или размеры неверны");
 
@@ -74,8 +80,7 @@ static void copy_bytes(istream& input, ostream& output, uint64_t length) {
     }
 }
 
-BmpPixels::BmpPixels(istream& input, const Bmp& bmp, ostream* output)
-    : input(input), bmp(bmp), output(output), remaining(bmp.file_size - bmp.pixel_offset),
+BmpPixels::BmpPixels(istream& input, const Bmp& bmp, ostream* output) : input(input), bmp(bmp), output(output), remaining(bmp.file_size - bmp.pixel_offset),
       padding(bmp.row_stride - bmp.row_bytes), channels_left(bmp.row_bytes) {
     if (output) {
         input.seekg(0);
@@ -103,17 +108,19 @@ void BmpPixels::copy_remaining() {
 }
 
 char* BmpPixels::take_bytes(size_t count) {
-    // Переносим начало пары, если она попала на границу блока.
     if (loaded - position < count) {
         if (output && position != 0)
             write_block(*output, buffer.data(), position);
+
         const size_t unused = loaded - position;
         memmove(buffer.data(), buffer.data() + position, unused);
+
         const size_t read = static_cast<size_t>(min<uint64_t>(remaining, buffer.size() - unused));
         read_block(input, buffer.data() + unused, read);
         loaded = unused + read;
         remaining -= read;
         position = 0;
+
         if (loaded < count)
             throw runtime_error("Пиксельные данные BMP обрезаны");
     }

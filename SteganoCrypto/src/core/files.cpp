@@ -1,8 +1,6 @@
 #include "files.h"
-
 #include <cstdlib>
 #include <stdexcept>
-
 #include <fcntl.h>
 #include <sys/file.h>
 #include <unistd.h>
@@ -12,8 +10,10 @@ namespace fs = filesystem;
 
 WorkspaceLock::WorkspaceLock() {
     handle = open(".stego.lock", O_WRONLY | O_CREAT | O_NOFOLLOW, 0600);
+
     if (handle == -1)
         throw runtime_error("Рабочий каталог недоступен");
+
     if (flock(handle, LOCK_EX | LOCK_NB) != 0) {
         close(handle);
         throw runtime_error("Рабочий каталог занят или недоступен");
@@ -51,6 +51,7 @@ ofstream& FileWriter::stream() {
 
 void FileWriter::save(bool replace) {
     file.close();
+
     if (!file)
         throw runtime_error("Ошибка записи файла " + destination.u8string());
     if (!replace && file_exists(destination))
@@ -84,8 +85,10 @@ fs::path user_file(const string& name, bool output) {
     const fs::path folder = "files";
     if (!fs::is_directory(fs::symlink_status(folder)))
         throw runtime_error("Каталог files отсутствует или недоступен");
+
     const fs::path path = folder / fs::u8path(name);
     const bool exists = file_exists(path);
+    
     if (output && exists)
         throw runtime_error("Файл результата уже существует. Укажите другое имя");
     if (!output && !exists)

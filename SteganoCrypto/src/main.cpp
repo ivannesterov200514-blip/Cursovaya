@@ -6,6 +6,7 @@
 #include <QApplication>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QMessageBox>
 #include <QStandardPaths>
 #include <QStyleFactory>
@@ -13,6 +14,25 @@
 #include <stdexcept>
 
 using namespace std;
+
+static bool is_project_folder(const QDir& folder) {
+    return QFileInfo(folder.filePath("CMakeLists.txt")).isFile() &&
+           QFileInfo(folder.filePath("passwords/README.md")).isFile();
+}
+
+static QString account_folder() {
+    const QDir current = QDir::current();
+    if (is_project_folder(current))
+        return current.filePath("passwords");
+
+    QDir folder(QCoreApplication::applicationDirPath());
+    do {
+        if (is_project_folder(folder))
+            return folder.filePath("passwords");
+    } while (folder.cdUp());
+
+    return {};
+}
 
 int main(int argc, char* argv[]) {
     QApplication app(argc, argv);
@@ -25,6 +45,7 @@ int main(int argc, char* argv[]) {
         app.setStyleSheet(QString::fromUtf8(style.readAll()));
 
     try {
+        const QString local_passwords = account_folder();
         const QString data_root = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
         if (data_root.isEmpty())
             throw runtime_error("Не удалось открыть рабочую папку программы");
@@ -34,6 +55,9 @@ int main(int argc, char* argv[]) {
         const WorkspaceLock lock;
         if (!QDir().mkpath("files"))
             throw runtime_error("Не удалось создать папку для файлов каталога");
+
+        const QString password_path = local_passwords.isEmpty() ? QDir(data_dir).filePath("passwords") : local_passwords;
+        prepare_account(fs_path(password_path));
 
         LoginDialog dialog(!account_exists());
         if (dialog.exec() != QDialog::Accepted)

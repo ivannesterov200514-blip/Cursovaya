@@ -30,7 +30,6 @@ static void copy_bytes(istream& input, ostream& output, uint64_t count) {
 }
 
 uint64_t Wav::capacity() const {
-    // Четыре пары 16-битных отсчётов хранят один байт.
     return data_size / 16;
 }
 
@@ -46,10 +45,12 @@ Wav read_wav(istream& input) {
     input.seekg(0);
     unsigned char header[12];
     read_bytes(input, reinterpret_cast<char*>(header), sizeof(header));
+
     if (memcmp(header, "RIFF", 4) != 0 || memcmp(header + 8, "WAVE", 4) != 0)
         throw runtime_error("Ожидается WAV с заголовком RIFF/WAVE");
 
     uint64_t end = uint64_t{read_le(header + 4, 4)} + 8;
+
     if (end < 12 || end > static_cast<uint64_t>(length))
         throw runtime_error("Размер WAV не совпадает с заголовком RIFF");
 
@@ -65,6 +66,7 @@ Wav read_wav(istream& input) {
         uint64_t size = read_le(chunk + 4, 4);
         offset += 8;
         uint64_t padded = size + size % 2;
+
         if (padded > end - offset)
             throw runtime_error("Блок WAV выходит за границу файла");
 
@@ -108,6 +110,7 @@ array<unsigned char, 16> WavStream::read_samples() {
     array<unsigned char, 16> samples;
     if (wav.data_size - used < samples.size())
         throw runtime_error("В WAV закончились пары отсчётов");
+
     read_bytes(input, reinterpret_cast<char*>(samples.data()), samples.size());
     used += samples.size();
     return samples;
@@ -132,10 +135,10 @@ void WavStream::put(uint8_t byte) {
         int distance = abs(second - first);
         int bits = (byte >> (6 - i / 2)) & 3;
         int target = distance - distance % 4 + bits;
+
         if (second < first)
             target = -target;
 
-        // Сдвигаем первый отсчёт только у границы 16-битного диапазона.
         first = clamp(first, max(-32768, -32768 - target), min(32767, 32767 - target));
         write_sample(samples.data() + i, first);
         write_sample(samples.data() + i + 2, first + target);

@@ -47,8 +47,7 @@ void write_png(const QImage& image, ostream& output) {
 PngPixels::PngPixels(QImage& image) : data(image.bits()), row_size(image.bytesPerLine()) {}
 
 PixelPair PngPixels::next_pair() {
-    if (position % row_size == row_size - 4)
-        position += 4; // Пропускаем последний пиксель нечётной строки.
+    if (position % row_size == row_size - 4) position += 4;
     auto* pair = data + position;
     position += 8;
     return {pair, pair + 4};

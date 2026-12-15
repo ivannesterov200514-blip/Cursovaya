@@ -10,6 +10,7 @@ static const string SIGNATURE = "STGREC01";
 bool valid_title(const string& title) {
     if (title.size() > MAX_TITLE || title.find_first_not_of(' ') == string::npos)
         return false;
+
     for (unsigned char ch : title) {
         if (ch < 32 || ch == 127)
             return false;
@@ -20,12 +21,15 @@ bool valid_title(const string& title) {
 static ifstream open_records(const fs::path& path) {
     if (!file_exists(path))
         throw runtime_error("Файл записей не найден: " + path.u8string());
+
     ifstream file(path, ios::binary);
+
     if (!file)
         throw runtime_error("Не удалось открыть файл " + path.u8string());
 
     string header(SIGNATURE.size(), '\0');
     file.read(header.data(), header.size());
+
     if (!file || header != SIGNATURE)
         throw runtime_error("Неверный формат файла " + path.u8string());
     return file;
@@ -38,6 +42,7 @@ static string read_string(istream& file, size_t max_size) {
 
     string value(length, '\0');
     file.read(value.data(), length);
+
     if (!file)
         throw runtime_error("Ошибка чтения поля записи");
     return value;
@@ -49,13 +54,16 @@ static bool read_record(istream& file, Record& record) {
             throw runtime_error("Ошибка чтения файла записей");
         return false;
     }
+
     record.id = read_number(file);
     record.title = read_string(file, MAX_TITLE);
     record.image = read_string(file, 240);
     record.payload = read_string(file, 240);
+
     if (record.id == 0 || !valid_title(record.title) ||
         !valid_file_name(record.image) || !valid_file_name(record.payload))
         throw runtime_error("Недопустимое поле в файле записей");
+
     return true;
 }
 
@@ -86,6 +94,7 @@ bool find_record(uint32_t id, Record& result) {
     auto file = open_records(PRIMARY_FILE);
     Record current;
     bool found = false;
+    
     while (read_record(file, current)) {
         if (current.id != id)
             continue;

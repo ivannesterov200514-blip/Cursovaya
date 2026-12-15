@@ -22,7 +22,7 @@ LoginDialog::LoginDialog(bool first_run, QWidget* parent)
     title->setObjectName("pageTitle");
     layout->addWidget(title);
     auto* description = new QLabel(first_run ? "Задайте пароль для работы с программой. Длина — от 8 до 128 байт."
-                  : "Введите пароль, чтобы открыть проект.", this);
+        : "Введите пароль, чтобы открыть проект.", this);
     description->setObjectName("muted");
     description->setWordWrap(true);
     layout->addWidget(description);
