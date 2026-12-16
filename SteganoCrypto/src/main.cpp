@@ -49,7 +49,7 @@ int main(int argc, char* argv[]) {
         const QString data_root = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
         if (data_root.isEmpty())
             throw runtime_error("Не удалось открыть рабочую папку программы");
-        const QString data_dir = QDir(data_root).filePath("NSTU/BMP-LSB");
+        const QString data_dir = QDir(data_root).filePath("NSTU/SteganoCrypto");
         if (!QDir().mkpath(data_dir) || !QDir::setCurrent(data_dir))
             throw runtime_error("Не удалось открыть рабочую папку программы");
         const WorkspaceLock lock;
